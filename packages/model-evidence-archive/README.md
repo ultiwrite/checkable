@@ -36,6 +36,15 @@ python scripts/verify_record.py records/incoming/<file>.json
 
 `records/incoming/` is gitignored. A record belongs in `records/public/` only after a person has checked that `is_historical` is true and the bytes were not edited. Do not hand-write a model answer into that directory.
 
+Store an answer you pasted from a session, without calling it historical:
+
+```bash
+python scripts/record_pasted.py answer.txt --model <model>
+python scripts/verify_record.py records/pasted/<file>.json
+```
+
+Pasted records carry `method: "pasted"` and `is_historical: false`. There is no way for that command to set `is_historical: true`, and `verify_record` reports a pasted record as not historical. They are written to `records/pasted/` (gitignored), never to `records/public/`.
+
 ## Companions
 
 - [source-dependence](https://github.com/dennis430/source-dependence) is the analytical core and the bundle verifier.
