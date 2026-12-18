@@ -3,6 +3,9 @@
 Offline fixtures are for tests. They are not historical observations.
 A live call is persisted only when the adapter marked it historical and the
 stored hash matches the captured response bytes. Existing files are not rewritten.
+An answer a person pasted from a session can be stored with method "pasted".
+The collector did not observe it, so it is never historical and never goes
+into records/public.
 """
 from __future__ import annotations
 
@@ -36,6 +39,63 @@ def collect_offline_fixture() -> dict:
     }
 
 
+def make_pasted_record(text: str, model: str = "unknown", probe_id: str | None = None) -> dict:
+    """Store an answer a person pasted from a session. Never historical.
+
+    There is deliberately no parameter that can mark the record historical:
+    the collector did not observe the provider response. The hash covers
+    only the pasted text exactly as supplied.
+    """
+    if not isinstance(text, str) or not text:
+        raise ValueError("pasted text must be a non-empty string")
+    return {
+        "probe_id": probe_id,
+        "model": model,
+        "response_text": text,
+        "raw_response": text,
+        "collected_at": datetime.now(timezone.utc).isoformat(),
+        "method": "pasted",
+        "hash": hashlib.sha256(text.encode()).hexdigest(),
+        "is_historical": False,
+        "notes": "Pasted by a person from a session; not observed by the collector and not a historical archive record.",
+    }
+
+
+def persist_pasted(records: list[dict], write_dir: Path) -> list[str]:
+    """Write pasted records. Refuse records/public and refuse rewrites.
+
+    Pasted records are not archive records, so they never belong in
+    records/public. Only rows built by make_pasted_record are written;
+    a row whose flag was edited to claim historical status is skipped
+    and demoted, matching persist_historical's handling of bad rows.
+    """
+    resolved = write_dir.resolve()
+    if resolved.name == "public" and resolved.parent.name == "records":
+        raise ValueError("pasted records must not be written to records/public")
+    write_dir.mkdir(parents=True, exist_ok=True)
+    written: list[str] = []
+    for row in records:
+        if row.get("method") != "pasted":
+            continue
+        if row.get("is_historical") is not False:
+            row["status"] = "NOT_HISTORICAL"
+            row["is_historical"] = False
+            continue
+        stamp = str(row.get("collected_at", "undated")).replace(":", "")
+        raw_name = f"{stamp}_{row.get('model') or 'model'}_{row.get('probe_id') or 'probe'}.json"
+        safe = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in raw_name)
+        path = write_dir / safe
+        payload = json.dumps(row, indent=2) + "\n"
+        if path.exists():
+            existing = json.loads(path.read_text())
+            if existing.get("raw_response") != row.get("raw_response") or existing.get("hash") != row.get("hash"):
+                raise RuntimeError(f"refusing to rewrite {path}")
+        else:
+            path.write_text(payload)
+        written.append(str(path))
+    return written
+
+
 def check_access() -> dict:
     """Report access status without making requests if no secrets."""
     has_openai = bool(os.environ.get("OPENAI_API_KEY"))
@@ -52,6 +112,12 @@ def check_access() -> dict:
 
 def verify_record(record: dict) -> dict:
     """Check a stored record. A fixture is not promoted by a matching hash."""
+    if record.get("method") == "pasted":
+        return {
+            "historical": False,
+            "hash_ok": "NOT_APPLICABLE",
+            "note": "Pasted record. The collector did not observe this answer, so it is not historical even if a stored flag claims otherwise.",
+        }
     if record.get("is_historical") is not True:
         return {
             "historical": False,

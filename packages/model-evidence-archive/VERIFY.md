@@ -19,4 +19,6 @@ python scripts/verify_record.py records/public/some-record.json
 
 `historical: false` means the file is not an archive record. The offline fixture is in that class even if its hash matches its own text.
 
+A record with `method: "pasted"` is also in that class, permanently. The collector did not observe the answer, so `verify_record` reports it as not historical even if a stored `is_historical` flag was edited to claim otherwise.
+
 If `is_historical` is true and the hash does not match, the script exits 1. Do not "fix" that by editing `raw_response` or by recalculating the hash over a revised text. Keep the failure.
